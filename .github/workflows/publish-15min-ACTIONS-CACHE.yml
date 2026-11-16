@@ -35,18 +35,24 @@ jobs:
 
       - name: Get R version
         id: r-version
-        run: echo "version=$(R --version | head -n1 | awk '{print $3}')" >> $GITHUB_OUTPUT
+        run: |
+          echo "version=$(R --version | head -n1 | awk '{print $3}')" >> $GITHUB_OUTPUT
+          # Runner OS image (e.g. ubuntu24, ubuntu26). Part of the R package cache key so
+          # compiled packages (sf -> libgdal) are rebuilt when ubuntu-latest moves to a new image.
+          echo "image=${ImageOS:-unknown}" >> $GITHUB_OUTPUT
 
       - name: Cache R packages
         uses: actions/cache@v5
         with:
           path: ${{ env.R_LIBS_USER }}
-          key: ${{ runner.os }}-r-${{ steps.r-version.outputs.version }}-packages-15min-v2
-          restore-keys: ${{ runner.os }}-r-${{ steps.r-version.outputs.version }}-packages-15min-
+          key: ${{ runner.os }}-${{ steps.r-version.outputs.image }}-r-${{ steps.r-version.outputs.version }}-packages-15min-v3
+          restore-keys: ${{ runner.os }}-${{ steps.r-version.outputs.image }}-r-${{ steps.r-version.outputs.version }}-packages-15min-
 
       - name: Install R packages
         run: |
-          Rscript -e 'pkgs <- c("sf","dplyr","fs","purrr","jsonlite","data.table"); inst <- setdiff(pkgs, rownames(installed.packages())); if(length(inst)) { cat("Installing", length(inst), "packages\n"); install.packages(inst, repos="https://cloud.r-project.org", Ncpus=2) } else { cat("All packages cached\n") }'
+          # Reinstall any package that is missing OR fails to load (e.g. stale cached binary
+          # linked against a system library that no longer exists).
+          Rscript -e 'pkgs <- c("sf","dplyr","fs","purrr","jsonlite","data.table"); loads <- vapply(pkgs, function(p) tryCatch({ suppressWarnings(loadNamespace(p)); TRUE }, error = function(e) FALSE), logical(1)); inst <- pkgs[!loads]; if(length(inst)) { cat("Installing", length(inst), "packages\n"); install.packages(inst, repos="https://cloud.r-project.org", Ncpus=2) } else { cat("All packages cached\n") }'
 
       # NEW: Use Actions cache instead of cloning gh-pages repo
       - name: Restore cumulative hex data cache (Actions Cache)
